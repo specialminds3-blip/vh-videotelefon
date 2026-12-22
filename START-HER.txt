@@ -1,25 +1,32 @@
-VH Videotelefon – test 0.1
-========================
+VH Videoopkald – test 0.2 (kun indgående opkald på tablet)
+=========================================================
 
-Dette er en selvstændig prøveversion. Ændr ikke vh-portal endnu.
+1. Erstat index.html i dit eksisterende vh-videotelefon-test repository.
+2. Åbn den almindelige GitHub Pages-adresse på Android-tabletten.
+   Ingen #role=relative i adressen. Genindlæs eventuelt siden.
+3. Tryk Administration. Opret én kontakt med navn og evt. billede.
+   Kopiér det personlige opkaldslink fra kontakten og send privat.
+4. Luk Administration. Tabletten har ingen knap til udgående video.
+5. Åbn det NYE link på en pårørendes telefon, i Safari eller Chrome.
+6. Tryk Start videoopkald. På tabletten vises navnet og evt. billedet
+   med Besvar og Afvis. Accepter kamera/mikrofon ved første opkald.
+7. Afslut samtalen. Test derefter fra mobildata.
+8. Test en anden kontakt. Kontrollér, at tablet viser korrekt navn.
+9. Prøv at slå Tillad indgående videoopkald fra og til i administrationen.
+10. Test i Fully Kiosk PLUS: kamera/mikrofon skal være tilladt både i Fully
+    og Android. Test ringelyd og evt. stemmebesked.
 
-1. Opret et nyt GitHub-repository kaldet vh-videotelefon-test.
-2. Upload index.html til repositoryets rod, og aktivér GitHub Pages.
-3. Åbn GitHub Pages-adressen i Chrome på Android-tabletten.
-4. Under Opsætning kopierer du linket til pårørende.
-5. Åbn dette link på din telefon eller computer.
-6. Tryk Aktivér ringelyd på begge enheder. Vent på Klar til opkald.
-7. Ring fra tabletten og besvar fra telefonen. Tillad kamera og mikrofon.
-8. Afslut, og prøv omvendt.
-9. Gentag i Fully Kiosk og derefter evt. med en telefon på mobildata.
+Hvert link gælder én kontakt. Fjern adgang eller Nyt link tilbagekalder
+det gamle link for fremtidige opkald. Det gamle testlink fra v0.1 virker
+ikke længere. Tablettens ID og kontakter gemmes lokalt i browseren.
 
-Fully Kiosk PLUS: Enable Webcam Access og Enable Microphone Access samt
-Androids tilladelser til kamera og mikrofon. Begge sider skal være åbne.
-Hvis video ikke vises på forskellige netværk, kan TURN-relay være nødvendig.
+Denne testversion er stadig en selvstændig hjemmeside, ikke integreret
+i Vores Hverdag. Når opkald og kontaktstyring er testet, kan vi integrere
+en kontaktløs modtagefunktion i portalen med en popup.
 
-Dette er kun en teknisk test med fiktive testkontakter. Brug ikke til
-reelle borgeropkald. PeerJS' offentlige signalserver er delt; der er
-ingen verificeret identitet, permanent drift, offline-opkald, eller
-garanti for modtagelse med slukket/låst skærm. Testlinket er hemmeligt,
-men er ikke en erstatning for autentifikation. Ingen portalintegration
-eller installation er lavet endnu. Ingen opkald optages af denne kode.
+Teknisk test med fiktive kontakter. Offentlig PeerJS-signalserver,
+ingen verificeret identitet, sikkerhedsaudit, permanent drift eller
+garanti for modtagelse ved slukket/låst skærm. Det personlige link
+indeholder en hemmelig nøgle. Del ikke offentligt. Der sendes et
+HMAC-bevis i opkaldsmetadata i stedet for selve nøglen. Dette er ikke
+en fuld autentifikationsløsning. Ingen videooptagelse i denne kode.

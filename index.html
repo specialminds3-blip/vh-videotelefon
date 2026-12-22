@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="da">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>VH Videotelefon – test</title>
+<meta name="theme-color" content="#eaf1f5">
+<style>
+*{box-sizing:border-box} [hidden]{display:none!important}
+body{margin:0;background:#eaf1f5;color:#19354a;font:18px Arial,sans-serif;min-height:100dvh}
+main{width:min(100%,850px);padding:16px;margin:auto}
+header{display:flex;align-items:center;justify-content:space-between;gap:12px}
+h1{font-size:clamp(25px,4vw,36px);margin:8px 0} h2{font-size:clamp(26px,5vw,40px);margin:12px 0}
+p{line-height:1.45} .badge{font-size:14px;color:#496374;background:#dce7ed;border-radius:20px;padding:8px;white-space:nowrap}
+.card{background:#fff;margin-top:16px;border:1px solid #d5e0e6;border-radius:18px;padding:20px}
+.center{text-align:center}.status{display:flex;align-items:center;justify-content:center;gap:8px;font-size:17px}
+.dot{width:12px;height:12px;border-radius:50%;background:#c38a25;display:inline-block} .dot.online{background:#21834e}
+button{border:0;border-radius:14px;padding:15px 20px;font:bold 20px Arial,sans-serif;color:white;background:#295c84;cursor:pointer;min-height:52px}
+button:disabled{opacity:.55;cursor:default}
+.primary{background:#21834e}.danger{background:#b42b37}.full{width:100%;margin-top:12px}
+.call{min-height:132px;font-size:clamp(24px,4vw,36px)} .icon{display:block;font-size:46px;margin:0 0 8px}
+.small{font-size:15px;background:#dce7ed;color:#19354a}
+.actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:20px}
+input{width:100%;font:16px Arial,sans-serif;padding:12px;border:1px solid #aebdc6;border-radius:8px;background:#f7fafb}
+summary{cursor:pointer;font-weight:bold;padding:10px 0}
+.note{font-size:15px;color:#4a6170} .error{color:#971e2c;font-weight:bold;text-align:center;min-height:1.4em}
+.stage{background:#172534;position:relative;min-height:38vh;aspect-ratio:16/9;border-radius:15px;overflow:hidden}
+video{display:block;width:100%;height:100%;object-fit:contain;background:#172534}
+#remote{position:absolute;inset:0} #local{position:absolute;right:9px;bottom:9px;width:28%;height:auto;max-height:40%;aspect-ratio:4/3;object-fit:cover;border:2px solid white;border-radius:9px;transform:scaleX(-1)}
+#incoming{border:3px solid #21834e}
+@media(min-width:650px){main{padding:24px}.card{padding:24px}}
+</style>
+<script defer src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+</head>
+<body><main>
+<header><h1>VH Videotelefon</h1><span class="badge">Testversion 0.1</span></header>
+<p id="status" class="status" role="status"><span id="dot" class="dot"></span><span id="statusText">Forbinder …</span></p>
+<div id="error" class="error" role="alert"></div>
+<section id="idle" class="card center">
+<h2 id="roleTitle">Videotelefon</h2>
+<p id="roleHelp">Tryk på knappen for at ringe.</p>
+<button id="dial" class="primary call full" disabled><span class="icon" aria-hidden="true">📹</span><span id="dialText">Ring til pårørende</span></button>
+<button id="sound" class="small full">Aktivér ringelyd</button>
+</section>
+<section id="incoming" class="card center" hidden>
+<h2 id="incomingTitle">Du har et videoopkald</h2>
+<div class="actions"><button id="answer" class="primary">Besvar</button><button id="decline" class="danger">Afvis</button></div>
+</section>
+<section id="outgoing" class="card center" hidden>
+<h2 id="outgoingTitle">Ringer op …</h2><p>Venter på svar.</p>
+<button id="cancel" class="danger full">Annuller opkald</button>
+</section>
+<section id="active" class="card center" hidden>
+<h2 id="activeTitle">Videosamtale</h2>
+<div class="stage"><video id="remote" autoplay playsinline></video><video id="local" autoplay playsinline muted></video></div>
+<button id="play" class="full small" hidden>Aktivér lyd og video</button>
+<button id="hangup" class="danger full">Afslut opkald</button>
+</section>
+<details id="setup" class="card"><summary>Opsætning – testforbindelse</summary>
+<div id="tabletSetup">
+<p>Åbn denne side på tabletten. Send derefter dette personlige testlink til én pårørende. Linket skal holdes privat.</p>
+<input id="share" type="text" readonly aria-label="Link til pårørende">
+<button id="copy" class="full">Kopiér link til pårørende</button>
+<button id="reset" class="small full">Opret nyt testlink</button>
+</div>
+<p id="relativeSetup" hidden>Du er tilsluttet som pårørende. Åbn linket igen for at bruge samme testforbindelse. Kun én enhed pr. rolle ad gangen.</p>
+<p class="note">Kun til teknisk test med fiktive testkontakter. Der bruges en fælles offentlig signalserver. Ingen konto, identitetskontrol, baggrundsopkald eller garanteret forbindelse endnu. Kamera og mikrofon bruges først, når du ringer eller besvarer.</p>
+<button id="reconnect" class="small full">Genforbind</button></details>
+</main>
+<script>
+window.addEventListener('DOMContentLoaded',()=>{
+'use strict';
+const $=id=>document.getElementById(id);
+let peer=null,call=null,localStream=null,state='idle',generation=0,timeout=null,ringTimer=null,audio=null,ready=false;
+const params=new URLSearchParams(location.hash.slice(1));
+const relative=params.get('role')==='relative';
+const randomKey=()=>Array.from(crypto.getRandomValues(new Uint8Array(16)),x=>x.toString(16).padStart(2,'0')).join('');
+const validKey=k=>typeof k==='string'&&/^[a-f0-9]{32}$/.test(k);
+let key=params.get('pair');
+function error(message=''){$('error').textContent=message}
+function status(text,online=false){$('statusText').textContent=text;$('dot').classList.toggle('online',online);$('dial').disabled=!online||state!=='idle'}
+function view(next){state=next;for(const x of ['idle','incoming','outgoing','active'])$(x).hidden=x!==next;$('setup').hidden=next!=='idle';$('dial').disabled=!ready||next!=='idle'}
+if(!relative){
+ try{if(!validKey(key))key=localStorage.getItem('vh-video-test-pair')}catch(e){}
+ if(!validKey(key)&&window.crypto?.getRandomValues)key=randomKey();
+ try{if(validKey(key))localStorage.setItem('vh-video-test-pair',key)}catch(e){}
+}else{
+ $('tabletSetup').hidden=true;$('relativeSetup').hidden=false;
+ $('roleTitle').textContent='Pårørende';$('dialText').textContent='Ring til tabletten';
+ $('roleHelp').textContent='Hold denne side åben for at modtage opkald.';
+}
+if(!relative&&validKey(key)){
+ const url=new URL(location.href);url.hash='role=relative&pair='+key;$('share').value=url.href;
+ $('setup').open=true;
+}
+if(!validKey(key)){status('Ugyldigt testlink');error('Brug den oprindelige tabletadresse eller få et nyt link fra tabletten.');return}
+const myId='vh-test-'+key+(relative?'-r':'-t'),otherId='vh-test-'+key+(relative?'-t':'-r');
+$('copy').onclick=async()=>{try{await navigator.clipboard.writeText($('share').value);$('copy').textContent='Link kopieret'}catch(e){$('share').focus();$('share').select();error('Markér og kopiér linket manuelt.')}};
+$('reset').onclick=()=>{if(confirm('Opret et nyt link? Det gamle vil ikke længere virke på denne tablet.')){try{localStorage.setItem('vh-video-test-pair',randomKey());location.hash='';location.reload()}catch(e){error('Kunne ikke oprette ny forbindelse.')}}};
+function stopRing(){clearInterval(ringTimer);ringTimer=null;try{speechSynthesis.cancel()}catch(e){}}
+function chime(){
+ if(!audio||audio.state!=='running')return;
+ try{const osc=audio.createOscillator(),gain=audio.createGain();osc.type='sine';osc.frequency.value=660;gain.gain.setValueAtTime(.16,audio.currentTime);gain.gain.exponentialRampToValueAtTime(.001,audio.currentTime+.4);osc.connect(gain);gain.connect(audio.destination);osc.start();osc.stop(audio.currentTime+.42)}catch(e){}
+}
+$('sound').onclick=async()=>{try{const AC=window.AudioContext||window.webkitAudioContext;if(!AC)throw Error();audio=audio||new AC();await audio.resume();chime();$('sound').textContent='Ringelyd aktiveret'}catch(e){error('Ringelyden kunne ikke aktiveres. Brug skærmens visuelle opkald.')}};
+function startRing(){chime();ringTimer=setInterval(chime,2500)}
+function releaseMedia(){if(localStream)for(const track of localStream.getTracks())track.stop();localStream=null;$('local').srcObject=null;$('remote').srcObject=null;$('play').hidden=true}
+function finish(message='',close=true){++generation;clearTimeout(timeout);timeout=null;stopRing();const previous=call;call=null;if(close&&previous)try{previous.close()}catch(e){}releaseMedia();view('idle');if(message)error(message)}
+function armTimeout(ms,message){clearTimeout(timeout);timeout=setTimeout(()=>finish(message),ms)}
+async function capture(token){
+ if(!navigator.mediaDevices?.getUserMedia)throw Error('Kamera kræver HTTPS og en understøttet browser.');
+ const stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:{ideal:640},height:{ideal:480}},audio:true});
+ if(token!==generation){stream.getTracks().forEach(t=>t.stop());return null}
+ localStream=stream;return stream;
+}
+function attachMedia(c){
+ call=c;
+ c.on('stream',stream=>{
+  if(call!==c)return;
+  clearTimeout(timeout);timeout=null;stopRing();view('active');
+  $('remote').srcObject=stream;$('local').srcObject=localStream;
+  $('remote').play().catch(()=>$('play').hidden=false);
+  $('local').play().catch(()=>{});
+ });
+ c.on('close',()=>{if(call===c)finish('Opkald afsluttet.',false)});
+ c.on('error',()=>{if(call===c)finish('Forbindelsen blev afbrudt.')});
+}
+$('play').onclick=async()=>{try{await $('remote').play();$('play').hidden=true}catch(e){error('Tryk igen for at aktivere lyd og video.')}};
+function explainMedia(e){return e?.name==='NotAllowedError'?'Kamera eller mikrofon blev afvist. Kontrollér enhedens tilladelser.':e?.name==='NotFoundError'?'Kamera eller mikrofon blev ikke fundet.':'Kunne ikke starte kamera og mikrofon. Kontrollér tilladelser og forbindelsen.'}
+$('dial').onclick=async()=>{
+ if(!ready||state!=='idle')return;
+ error();const token=++generation;view('outgoing');$('outgoingTitle').textContent='Starter kamera …';
+ armTimeout(60000,'Opkaldet kunne ikke startes eller blev ikke besvaret.');
+ try{const stream=await capture(token);if(!stream)return;
+  const c=peer.call(otherId,stream,{metadata:{test:'vh-video-test-0.1'}});
+  if(!c)throw Error('Forbindelse');attachMedia(c);$('outgoingTitle').textContent='Ringer op …';
+ }catch(e){if(token===generation)finish(explainMedia(e))}
+};
+$('answer').onclick=async()=>{
+ if(state!=='incoming'||!call)return;
+ const token=generation,c=call;stopRing();view('outgoing');$('outgoingTitle').textContent='Forbinder …';error();
+ armTimeout(45000,'Videosamtalen kunne ikke forbindes. Prøv igen.');
+ try{const stream=await capture(token);if(!stream||call!==c)return;c.answer(stream)}
+ catch(e){if(token===generation)finish(explainMedia(e))}
+};
+$('decline').onclick=()=>finish('Opkald afvist.');$('hangup').onclick=()=>finish();$('cancel').onclick=()=>finish('Opkald annulleret.');
+function connect(){
+ if(peer&&!peer.destroyed)try{peer.destroy()}catch(e){}
+ ready=false;status('Forbinder …');error();
+ if(typeof Peer==='undefined'){status('Ikke forbundet');error('Opkaldsbiblioteket kunne ikke indlæses. Kontrollér internetadgangen og genindlæs.');return}
+ if(!window.isSecureContext){status('Ikke forbundet');error('Åbn appen på en HTTPS-adresse, fx GitHub Pages.');return}
+ const p=new Peer(myId,{debug:1});peer=p;
+ p.on('open',()=>{if(peer!==p)return;ready=true;status('Klar til opkald',true)});
+ p.on('call',c=>{
+  if(peer!==p||c.peer!==otherId||c.metadata?.test!=='vh-video-test-0.1'||state!=='idle'){try{c.close()}catch(e){}return}
+  error();++generation;attachMedia(c);$('incomingTitle').textContent=relative?'Tabletten ringer':'Din pårørende ringer';view('incoming');startRing();armTimeout(60000,'Ubesvaret opkald.');
+ });
+ p.on('disconnected',()=>{if(peer!==p)return;ready=false;status('Forbindelse afbrudt');try{if(!p.destroyed)p.reconnect()}catch(e){}});
+ p.on('close',()=>{if(peer!==p)return;ready=false;status('Ikke forbundet');finish('Forbindelsen er lukket. Tryk Genforbind.')});
+ p.on('error',e=>{
+  if(peer!==p)return;
+  if(e.type==='peer-unavailable'){finish('Den anden enhed er ikke klar. Åbn testlinket på begge enheder.');return}
+  if(e.type==='unavailable-id'){ready=false;status('Ikke forbundet');finish('Denne rolle er allerede åben på en anden enhed. Luk den anden side og prøv igen.');return}
+  if(state!=='idle')finish('Opkaldet kunne ikke forbindes. Prøv samme Wi-Fi først.');
+  else error('Forbindelsesfejl. Kontrollér internet og tryk Genforbind.');
+  if(p.destroyed||p.disconnected){ready=false;status('Ikke forbundet')}
+ });
+}
+$('reconnect').onclick=()=>{finish();connect()};
+window.addEventListener('pagehide',()=>{finish();try{peer?.destroy()}catch(e){}});
+connect();
+});
+</script>
+</body></html>

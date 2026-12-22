@@ -1,0 +1,25 @@
+VH Videotelefon – test 0.1
+========================
+
+Dette er en selvstændig prøveversion. Ændr ikke vh-portal endnu.
+
+1. Opret et nyt GitHub-repository kaldet vh-videotelefon-test.
+2. Upload index.html til repositoryets rod, og aktivér GitHub Pages.
+3. Åbn GitHub Pages-adressen i Chrome på Android-tabletten.
+4. Under Opsætning kopierer du linket til pårørende.
+5. Åbn dette link på din telefon eller computer.
+6. Tryk Aktivér ringelyd på begge enheder. Vent på Klar til opkald.
+7. Ring fra tabletten og besvar fra telefonen. Tillad kamera og mikrofon.
+8. Afslut, og prøv omvendt.
+9. Gentag i Fully Kiosk og derefter evt. med en telefon på mobildata.
+
+Fully Kiosk PLUS: Enable Webcam Access og Enable Microphone Access samt
+Androids tilladelser til kamera og mikrofon. Begge sider skal være åbne.
+Hvis video ikke vises på forskellige netværk, kan TURN-relay være nødvendig.
+
+Dette er kun en teknisk test med fiktive testkontakter. Brug ikke til
+reelle borgeropkald. PeerJS' offentlige signalserver er delt; der er
+ingen verificeret identitet, permanent drift, offline-opkald, eller
+garanti for modtagelse med slukket/låst skærm. Testlinket er hemmeligt,
+men er ikke en erstatning for autentifikation. Ingen portalintegration
+eller installation er lavet endnu. Ingen opkald optages af denne kode.

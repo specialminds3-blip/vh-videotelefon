@@ -1,32 +1,20 @@
-VH Videoopkald – test 0.2 (kun indgående opkald på tablet)
-=========================================================
+VH Videotelefon – test 0.3: automatisk genforbindelse
+===================================================
 
-1. Erstat index.html i dit eksisterende vh-videotelefon-test repository.
-2. Åbn den almindelige GitHub Pages-adresse på Android-tabletten.
-   Ingen #role=relative i adressen. Genindlæs eventuelt siden.
-3. Tryk Administration. Opret én kontakt med navn og evt. billede.
-   Kopiér det personlige opkaldslink fra kontakten og send privat.
-4. Luk Administration. Tabletten har ingen knap til udgående video.
-5. Åbn det NYE link på en pårørendes telefon, i Safari eller Chrome.
-6. Tryk Start videoopkald. På tabletten vises navnet og evt. billedet
-   med Besvar og Afvis. Accepter kamera/mikrofon ved første opkald.
-7. Afslut samtalen. Test derefter fra mobildata.
-8. Test en anden kontakt. Kontrollér, at tablet viser korrekt navn.
-9. Prøv at slå Tillad indgående videoopkald fra og til i administrationen.
-10. Test i Fully Kiosk PLUS: kamera/mikrofon skal være tilladt både i Fully
-    og Android. Test ringelyd og evt. stemmebesked.
+Upload index.html og peerjs.min.js til det eksisterende repository,
+som portalens felt Adresse til pårørendes opkaldsside peger på
+(normalt vh-videotelefon). Medtag PEERJS-LICENSE.txt.
+Bevar den eksisterende URL. Alle eksisterende kontaktlinks virker stadig.
+Genindlæs siden på iPhone efter upload.
 
-Hvert link gælder én kontakt. Fjern adgang eller Nyt link tilbagekalder
-det gamle link for fremtidige opkald. Det gamle testlink fra v0.1 virker
-ikke længere. Tablettens ID og kontakter gemmes lokalt i browseren.
+Opkaldssiden kontrollerer forbindelsen hvert 10. sekund, prøver igen ved
+netværksfejl og fornyer signalforbindelsen efter dvale eller 10 minutters
+tomgang. Genforsøg har stigende pauser op til 30 sekunder.
+Et igangværende opkald afbrydes ikke af planlagt genforbindelse.
+PeerJS indlæses lokalt og kan forsøges indlæst igen ved fejl.
 
-Denne testversion er stadig en selvstændig hjemmeside, ikke integreret
-i Vores Hverdag. Når opkald og kontaktstyring er testet, kan vi integrere
-en kontaktløs modtagefunktion i portalen med en popup.
-
-Teknisk test med fiktive kontakter. Offentlig PeerJS-signalserver,
-ingen verificeret identitet, sikkerhedsaudit, permanent drift eller
-garanti for modtagelse ved slukket/låst skærm. Det personlige link
-indeholder en hemmelig nøgle. Del ikke offentligt. Der sendes et
-HMAC-bevis i opkaldsmetadata i stedet for selve nøglen. Dette er ikke
-en fuld autentifikationsløsning. Ingen videooptagelse i denne kode.
+Test efter låst skærm, skift mellem Wi-Fi og mobildata, og længere tomgang.
+Klar til at ringe betyder registreret hos signalserveren, ikke en garanti
+for at modtageren er online. iOS kan suspendere websider i baggrunden;
+appen genforbinder når den kan køre igen. Ingen automatisk opkaldsstart.
+Den offentlige PeerJS-signalserver og eksisterende opkaldsprotokol er bevaret.

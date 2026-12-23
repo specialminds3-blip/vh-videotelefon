@@ -25,7 +25,7 @@ video{display:block;width:100%;height:100%;object-fit:contain;background:#172534
 @media(min-width:650px){main{padding:24px}.card{padding:24px}}
 @media(orientation:landscape) and (max-height:500px){#incoming .avatar{width:90px}#incoming h2{font-size:28px}.stage{min-height:180px;max-height:52vh}#active h2{font-size:24px}.card{padding:12px}}
 </style>
-<script defer src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+
 </head>
 <body><main>
 <header><h1>VH Videoopkald</h1><button id="adminOpen" class="small" type="button" hidden>Administration</button></header>
@@ -84,14 +84,14 @@ video{display:block;width:100%;height:100%;object-fit:contain;background:#172534
   <div id="contacts"></div>
   <p class="note">Testversion. Links er hemmelige adgangsnøgler, ikke verificeret identitet. Brug kun fiktive testkontakter. Ingen baggrundsopkald eller driftsgaranti endnu.</p>
 </section>
-<p class="version">VH Videoopkald · Test 0.2</p>
+<p class="version">VH Videoopkald · Test 0.3</p>
 </main>
 <script>
 window.addEventListener('DOMContentLoaded',()=>{
 'use strict';
 const $=id=>document.getElementById(id);
 const STORE='vh-video-inbound-v2',VERSION='vh-inbound-0.2',MAX_CONTACTS=12;
-let peer=null,call=null,localStream=null,state='idle',generation=0,timeout=null,ringTimer=null,audio=null,ready=false,ringSpeech=false,retryTimer=null,attempts=0,activeContact=null,adminOpen=false,verifyPending=null;
+let peer=null,call=null,localStream=null,state='idle',generation=0,timeout=null,ringTimer=null,audio=null,ready=false,ringSpeech=false,retryTimer=null,attempts=0,activeContact=null,adminOpen=false,verifyPending=null,loading=false,connectGeneration=0,unloading=false,libraryPromise=null;
 const seenNonces=new Map();
 const keyValid=k=>typeof k==='string'&&/^[a-f0-9]{32}$/.test(k);
 const randomKey=()=>Array.from(crypto.getRandomValues(new Uint8Array(16)),x=>x.toString(16).padStart(2,'0')).join('');
@@ -257,6 +257,7 @@ function finish(message='',close=true){
  ++generation;clearTimeout(timeout);timeout=null;stopRing();const previous=call;call=null;activeContact=null;
  if(close&&previous)try{previous.close()}catch(e){}
  releaseMedia();view('idle');if(message)error(message);
+ if(!unloading)setTimeout(()=>checkConnection(),0);
 }
 function armTimeout(ms,message){clearTimeout(timeout);timeout=setTimeout(()=>finish(message),ms)}
 async function capture(token){
@@ -304,11 +305,13 @@ async function verifyProof(c,m){
 }
 $('dial').onclick=async()=>{
  if(!relative||!ready||state!=='idle')return;
+ if(!socketHealthy(peer)||renewPending){checkConnection(true);error('Forbindelsen opdateres. Prøv igen om et øjeblik.');return}
  error();const token=++generation;view('outgoing');$('outgoingTitle').textContent='Starter kamera …';$('outgoingHelp').textContent='Tillad kamera og mikrofon, hvis du bliver spurgt.';armTimeout(60000,'Opkaldet kunne ikke startes eller blev ikke besvaret.');
  try{
   const stream=await capture(token);if(!stream)return;
   const metadata=await createProof(credentials);
   if(token!==generation)return;
+  if(!socketHealthy(peer))throw Error('Signalforbindelsen blev afbrudt');
   const c=peer.call(tabletPeer(credentials.tablet),stream,{metadata});if(!c)throw Error();
   attachMedia(c);$('outgoingTitle').textContent='Ringer op …';$('outgoingHelp').textContent='Venter på, at tabletten besvarer.';
  }catch(e){if(token===generation)finish(explainMedia(e))}
@@ -338,51 +341,108 @@ async function incoming(p,c){
  finally{if(verifyPending===c)verifyPending=null}
 }
 function destroyPeer(){
- clearTimeout(retryTimer);retryTimer=null;
+ ++connectGeneration;loading=false;clearTimeout(retryTimer);retryTimer=null;
  const p=peer;peer=null;ready=false;
  if(verifyPending){reject(verifyPending);verifyPending=null}
  if(p&&!p.destroyed)try{p.destroy()}catch(e){}
 }
-function retry(p){
- if(peer!==p||retryTimer||(!relative&&!config.enabled))return;
- const delay=Math.min(15000,1000*Math.pow(2,Math.min(attempts++,4)));
+function loadPeer(){
+ if(typeof Peer==='function')return Promise.resolve();
+ if(libraryPromise)return libraryPromise;
+ libraryPromise=new Promise((resolve,reject)=>{
+  const tag=document.createElement('script');tag.src=new URL('./peerjs.min.js',location.href).href;tag.integrity='sha384-nlUQ8ZqCbvStErob+biJNzSgltf6urV3VGqhfIfzhmg9RXmpeRm76ELw0pYnKlTR';tag.async=true;tag.referrerPolicy='no-referrer';
+  let timer=setTimeout(()=>{tag.remove();reject(Error('Timeout'))},15000);
+  tag.onload=()=>{clearTimeout(timer);if(typeof Peer==='function')resolve();else{tag.remove();reject(Error('PeerJS'))}};
+  tag.onerror=()=>{clearTimeout(timer);tag.remove();reject(Error('Netværk'))};
+  document.head.append(tag);
+ }).catch(e=>{libraryPromise=null;throw e});
+ return libraryPromise;
+}
+function eligible(){return !!(window.isSecureContext&&window.crypto?.subtle&&(relative?validCredentials(credentials):config?.enabled))}
+function disabledStatus(){return relative?'Ugyldigt opkaldslink':'Indgående opkald slået fra'}
+function peerId(){return myPeer()}
+function readyStatus(){return relative?'Klar til at ringe':'Klar til at modtage opkald'}
+function handleIncoming(p,c){if(relative)reject(c);else incoming(p,c)}
+function onPeerUnavailable(){if(state!=='idle'&&state!=='active')finish('Tabletten er ikke tilgængelig. Kontrollér, at den er tændt og forbundet.')}
+// Watchdog: PeerJS' heartbeat er ikke en bekræftelse på, at serveren kan modtage opkald.
+const CHECK_MS=10000, CONNECT_TIMEOUT=20000, WAKE_MS=30000, RENEW_MS=600000;
+let connectionStarted=0, connectedAt=0, lastCheck=Date.now(), hiddenAt=0, renewPending=false;
+function socketHealthy(p){
+ if(!p||p.destroyed||p.disconnected||!p.open)return false;
+ try{return typeof p.socket?._wsOpen==='function'?p.socket._wsOpen():true}catch(e){return false}
+}
+function busyConnection(){return state!=='idle'||!!verifyPending}
+function retry(p, conflict=false){
+ if(peer!==p||retryTimer||!eligible()||unloading||navigator.onLine===false)return;
+ const delay=conflict?30000:Math.min(30000,1000*Math.pow(2,Math.min(attempts++,5)));
  retryTimer=setTimeout(()=>{
-  retryTimer=null;if(peer!==p||ready)return;
-  try{if(!p.destroyed&&p.disconnected)p.reconnect();else if(p.destroyed&&state==='idle')connect()}
-  catch(e){if(state==='idle')connect()}
+  retryTimer=null;if(peer!==p||!eligible()||unloading)return;
+  if(busyConnection()){renewPending=true;return}
+  if(ready&&socketHealthy(p))return;
+  connect();
  },delay);
 }
-function connect(){
- if(relative&&!validCredentials(credentials))return;
- destroyPeer();status('Forbinder …');error();
- if(!relative&&!config.enabled){status('Indgående opkald slået fra');return}
- if(typeof Peer==='undefined'){status('Ikke forbundet');error('Opkaldsbiblioteket kunne ikke indlæses. Kontrollér internet og genindlæs.');return}
+async function connect(){
+ if(busyConnection()){renewPending=true;return}
+ destroyPeer();
+ if(!eligible()){status(disabledStatus());return}
+ if(unloading)return;
+ if(navigator.onLine===false){status('Ingen internetforbindelse – venter …');return}
+ renewPending=false;
+ const token=++connectGeneration;loading=true;connectedAt=0;connectionStarted=Date.now();status('Forbinder …');
  try{
-  const p=new Peer(myPeer(),{debug:1});peer=p;
-  p.on('open',()=>{if(peer!==p)return;ready=true;attempts=0;clearTimeout(retryTimer);retryTimer=null;status(relative?'Klar til at ringe':'Klar til at modtage opkald',true)});
-  p.on('call',c=>{if(relative)reject(c);else incoming(p,c)});
+  await loadPeer();if(token!==connectGeneration||!eligible()||unloading)return;
+  if(navigator.onLine===false){loading=false;status('Ingen internetforbindelse – venter …');return}
+  const p=new Peer(peerId(),{debug:1,pingInterval:5000});peer=p;loading=false;
+  p.on('open',()=>{if(peer!==p)return;ready=true;attempts=0;connectedAt=Date.now();clearTimeout(retryTimer);retryTimer=null;status(readyStatus(),true)});
+  p.on('call',c=>handleIncoming(p,c));
   p.on('disconnected',()=>{if(peer!==p)return;ready=false;status('Forbindelse afbrudt – prøver igen');retry(p)});
-  p.on('close',()=>{if(peer!==p)return;ready=false;status('Ikke forbundet');if(state!=='idle')finish('Forbindelsen er lukket.');retry(p)});
+  p.on('close',()=>{if(peer!==p)return;ready=false;status('Ikke forbundet – prøver igen');if(state!=='idle')finish('Forbindelsen er lukket.');retry(p)});
   p.on('error',e=>{
    if(peer!==p)return;
-   if(e.type==='peer-unavailable'){if(state!=='idle')finish('Tabletten er ikke tilgængelig. Kontrollér, at den er tændt og forbundet.');return}
-   if(e.type==='unavailable-id'){ready=false;status('Ikke forbundet');error('Denne rolle er allerede åben på en anden enhed. Luk den anden side og tryk Genforbind.');clearTimeout(retryTimer);retryTimer=null;return}
-   if(state!=='idle')finish('Opkaldet kunne ikke forbindes. Prøv igen.');
-   else error('Forbindelsesfejl. Kontrollér internet og tryk Genforbind.');
-   if(p.destroyed||p.disconnected){ready=false;status('Ikke forbundet');retry(p)}
+   if(e.type==='peer-unavailable'){onPeerUnavailable();return}
+   // En signalserverfejl behøver ikke at afbryde en etableret WebRTC-samtale.
+   ready=false;
+   const conflict=e.type==='unavailable-id';
+   status(conflict?'Opkaldslinket er allerede i brug – prøver igen om lidt.':'Forbindelsesfejl – prøver igen');
+   if(conflict){clearTimeout(retryTimer);retryTimer=null}
+   retry(p,conflict);
   });
- }catch(e){status('Ikke forbundet');error('Kunne ikke starte forbindelsen. Prøv Genforbind.')}
+ }catch(e){if(token!==connectGeneration)return;loading=false;status('Kunne ikke indlæse opkaldstjenesten – prøver igen');retry(null)}
+}
+function checkConnection(force=false){
+ const now=Date.now(),sleepGap=now-lastCheck>WAKE_MS;lastCheck=now;
+ if(!eligible()||unloading)return;
+ if(force||sleepGap)renewPending=true;
+ if(busyConnection())return; // Ingen planlagt genforbindelse under opkald.
+ if(navigator.onLine===false){ready=false;status('Ingen internetforbindelse – venter …');return}
+ if(loading){if(now-connectionStarted>CONNECT_TIMEOUT)connect();return}
+ if(retryTimer)return;
+ if(!peer||peer.destroyed||peer.disconnected||(ready&&!socketHealthy(peer))||(!ready&&now-connectionStarted>CONNECT_TIMEOUT)){connect();return}
+ if(!ready){if(renewPending||connectedAt>=connectionStarted)connect();return}
+ if(renewPending||now-connectedAt>RENEW_MS){connect();return}
+}
+function refreshReception(){
+ if(!eligible()){destroyPeer();status(disabledStatus());return}
+ checkConnection();
 }
 function reconnect(immediate=false){
- if(relative&&!validCredentials(credentials))return;
- if(!relative&&!config.enabled){status('Indgående opkald slået fra');return}
+ if(!eligible()){refreshReception();return}
+ if(busyConnection()){renewPending=true;return}
  destroyPeer();attempts=0;status('Forbinder …');
  retryTimer=setTimeout(()=>{retryTimer=null;connect()},immediate?100:1000);
 }
-$('reconnect').onclick=()=>{finish();reconnect()};
-window.addEventListener('pagehide',()=>{finish();destroyPeer()});
-window.addEventListener('online',()=>{if(!ready&&state==='idle'&&(relative||config?.enabled))reconnect()});
-document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!ready&&state==='idle'&&(relative||config?.enabled)&&!retryTimer)reconnect()});
+$('reconnect').onclick=()=>reconnect(true);
+window.addEventListener('offline',()=>{ready=false;status('Ingen internetforbindelse – venter …');renewPending=true;clearTimeout(retryTimer);retryTimer=null});
+window.addEventListener('online',()=>{if(!eligible()||unloading)return;clearTimeout(retryTimer);retryTimer=null;checkConnection(true)});
+document.addEventListener('visibilitychange',()=>{
+ if(document.hidden){hiddenAt=Date.now();return}
+ const slept=hiddenAt&&Date.now()-hiddenAt>=WAKE_MS;hiddenAt=0;checkConnection(!!slept);
+});
+window.addEventListener('focus',()=>{if(!document.hidden)checkConnection()});
+window.addEventListener('pagehide',()=>{unloading=true;finish();destroyPeer()});
+window.addEventListener('pageshow',e=>{unloading=false;if(e.persisted){renewPending=true;checkConnection(true)}else checkConnection()});
+setInterval(()=>checkConnection(),CHECK_MS);
 if(!window.isSecureContext||!window.crypto?.subtle){status('Ikke forbundet');error('Åbn appen på en HTTPS-adresse, fx GitHub Pages.');return}
 if(relative){
  $('tabletHome').hidden=true;$('relativeHome').hidden=false;$('sound').hidden=true;

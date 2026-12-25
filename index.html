@@ -16,7 +16,7 @@ button{border:0;border-radius:14px;padding:15px 20px;font:bold 20px Arial,sans-s
 .small{font-size:15px;background:#dce7ed;color:#19354a;min-height:42px;padding:10px 14px}.actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:12px}
 input[type=text],input[type=file]{width:100%;font:16px Arial,sans-serif;padding:12px;border:1px solid #aebdc6;border-radius:8px;background:#f7fafb}.note{font-size:15px;color:#4a6170}
 .error{color:#971e2c;font-weight:bold;text-align:center}.error:empty{display:none}.stage{background:#172534;position:relative;min-height:38vh;aspect-ratio:16/9;border-radius:15px;overflow:hidden}
-video{display:block;width:100%;height:100%;object-fit:contain;background:#172534}#remote{position:absolute;inset:0}#local{position:absolute;right:9px;bottom:9px;width:28%;height:auto;max-height:40%;aspect-ratio:4/3;object-fit:cover;border:2px solid white;border-radius:9px;transform:scaleX(-1)}
+video{display:block;width:100%;height:100%;object-fit:contain;background:#172534}#remote{position:absolute;top:0;left:0;width:100%;height:100%;object-fit:contain;object-position:50% 50%;max-width:100%;max-height:100%}#local{position:absolute;right:9px;bottom:9px;width:28%;height:auto;max-height:40%;aspect-ratio:4/3;object-fit:cover;border:2px solid white;border-radius:9px;transform:scaleX(-1)}
 #incoming{border:3px solid #21834e}.avatar{display:grid;place-items:center;width:clamp(96px,25vw,190px);aspect-ratio:1;border-radius:22px;background:#dce9e7;color:#205745;font-size:clamp(40px,10vw,76px);font-weight:bold;overflow:hidden;margin:12px auto}.avatar img{width:100%;height:100%;object-fit:cover}
 .contact{border:1px solid #d5e0e6;border-radius:14px;margin:10px 0;padding:12px}.contact summary{cursor:pointer;display:flex;align-items:center;gap:10px;font-weight:bold;list-style:none;padding:4px 0}.contact summary::after{content:"▾";margin-left:auto}.contact[open] summary::after{content:"▴"}.contact .avatar{width:50px;border-radius:10px;font-size:23px;margin:0;flex-shrink:0}
 .contact label,.form-label{display:block;font-weight:bold;margin:10px 0 4px}.check{display:flex;align-items:center;gap:10px;margin:14px 0}.check input{width:24px;height:24px;flex-shrink:0;accent-color:#21834e}
@@ -24,6 +24,10 @@ video{display:block;width:100%;height:100%;object-fit:contain;background:#172534
 .wait-symbol{font-size:54px;color:#21834e;margin:8px auto}.test-bar{display:flex;flex-wrap:wrap;justify-content:center;gap:10px;margin:16px 0 0}.test-bar button{min-width:145px}
 @media(min-width:650px){main{padding:24px}.card{padding:24px}}
 @media(orientation:landscape) and (max-height:500px){#incoming .avatar{width:90px}#incoming h2{font-size:28px}.stage{min-height:180px;max-height:52vh}#active h2{font-size:24px}.card{padding:12px}}
+/* Explicit stage dimensions avoid ambiguous percentage heights in mobile Safari. */
+body.relative-view #active .stage{width:100%;height:clamp(180px,52vh,520px);height:clamp(180px,52dvh,520px);min-height:0;max-height:none;aspect-ratio:auto}
+body.relative-view #local{object-fit:contain;object-position:center;}
+@media(orientation:landscape) and (max-height:500px){body.relative-view #active .stage{height:48vh;height:48dvh;min-height:0}}
 </style>
 
 </head>
@@ -84,7 +88,7 @@ video{display:block;width:100%;height:100%;object-fit:contain;background:#172534
   <div id="contacts"></div>
   <p class="note">Testversion. Links er hemmelige adgangsnøgler, ikke verificeret identitet. Brug kun fiktive testkontakter. Ingen baggrundsopkald eller driftsgaranti endnu.</p>
 </section>
-<p class="version">VH Videoopkald · Test 0.3</p>
+<p class="version">VH Videoopkald · Test 0.4</p>
 </main>
 <script>
 window.addEventListener('DOMContentLoaded',()=>{
@@ -97,6 +101,7 @@ const keyValid=k=>typeof k==='string'&&/^[a-f0-9]{32}$/.test(k);
 const randomKey=()=>Array.from(crypto.getRandomValues(new Uint8Array(16)),x=>x.toString(16).padStart(2,'0')).join('');
 const params=new URLSearchParams(location.hash.slice(1));
 const relative=params.get('role')==='relative';
+if(relative)document.body.classList.add('relative-view');
 const credentials=relative?{tablet:params.get('tablet'),contact:params.get('contact'),secret:params.get('secret')}:null;
 const validCredentials=c=>!!c&&keyValid(c.tablet)&&keyValid(c.contact)&&keyValid(c.secret);
 let config=null,localPersistence=true;

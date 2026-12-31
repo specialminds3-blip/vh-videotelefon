@@ -73,7 +73,8 @@ body.relative-view #local{object-fit:contain;object-position:center;}
 <section id="admin" class="card" hidden>
   <header><h2>Administration</h2><button id="adminClose" class="small" type="button">Luk</button></header>
   <label class="check"><input id="enabled" type="checkbox">Tillad indgående videoopkald</label>
-  <label class="check"><input id="voiceEnabled" type="checkbox">Læs navn op ved indgående opkald</label>
+  <label class="check"><input id="voiceEnabled" type="checkbox">Gentag verbal guidning ved indgående opkald</label>
+  <label class="check"><input id="chimeEnabled" type="checkbox">Brug almindelig ringetone</label>
   <p class="note">Stemme og ringelyd afhænger af enhedens lydtilladelser. Aktivér ringelyd på forsiden efter genstart, hvis nødvendigt.</p>
   <h3>Pårørende</h3>
   <p>Opret én kontakt pr. pårørende. Kopiér den enkeltes personlige link, og send det privat. Kontakten åbner linket for at ringe til tabletten.</p>
@@ -88,14 +89,14 @@ body.relative-view #local{object-fit:contain;object-position:center;}
   <div id="contacts"></div>
   <p class="note">Testversion. Links er hemmelige adgangsnøgler, ikke verificeret identitet. Brug kun fiktive testkontakter. Ingen baggrundsopkald eller driftsgaranti endnu.</p>
 </section>
-<p class="version">VH Videoopkald · Test 0.6</p>
+<p class="version">VH Videoopkald · Test 0.7</p>
 </main>
 <script>
 window.addEventListener('DOMContentLoaded',()=>{
 'use strict';
 const $=id=>document.getElementById(id);
 const STORE='vh-video-inbound-v2',VERSION='vh-inbound-0.2',MAX_CONTACTS=12;
-let peer=null,call=null,localStream=null,state='idle',generation=0,timeout=null,ringTimer=null,audio=null,ready=false,ringSpeech=false,retryTimer=null,attempts=0,activeContact=null,adminOpen=false,verifyPending=null,loading=false,connectGeneration=0,unloading=false,libraryPromise=null;
+let peer=null,call=null,localStream=null,state='idle',generation=0,timeout=null,ringTimer=null,voiceTimer=null,ringEpoch=0,audio=null,ready=false,ringSpeech=false,retryTimer=null,attempts=0,activeContact=null,adminOpen=false,verifyPending=null,loading=false,connectGeneration=0,unloading=false,libraryPromise=null;
 const seenNonces=new Map();
 const keyValid=k=>typeof k==='string'&&/^[a-f0-9]{32}$/.test(k);
 const randomKey=()=>Array.from(crypto.getRandomValues(new Uint8Array(16)),x=>x.toString(16).padStart(2,'0')).join('');
@@ -110,10 +111,10 @@ function readConfig(){
   const c=JSON.parse(localStorage.getItem(STORE)||'null');
   if(c&&keyValid(c.tablet)&&Array.isArray(c.contacts)){
    const contacts=c.contacts.filter(x=>x&&keyValid(x.id)&&keyValid(x.secret)&&typeof x.name==='string'&&x.name.trim()).slice(0,MAX_CONTACTS).map(x=>({id:x.id,secret:x.secret,name:x.name.trim().slice(0,60),photo:typeof x.photo==='string'&&/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(x.photo)?x.photo:''}));
-   return {tablet:c.tablet,enabled:c.enabled!==false,voice:c.voice===true,contacts};
+   return {tablet:c.tablet,enabled:c.enabled!==false,voice:c.voice===true,chime:typeof c.chime==='boolean'?c.chime:c.voice!==true,contacts};
   }
  }catch(e){}
- return {tablet:randomKey(),enabled:true,voice:false,contacts:[]};
+ return {tablet:randomKey(),enabled:true,voice:false,chime:true,contacts:[]};
 }
 function error(msg=''){$('error').textContent=msg}
 function feedback(msg=''){$('adminFeedback').textContent=msg}
@@ -171,7 +172,7 @@ async function copyLink(field,button){
  }catch(e){field.focus();field.select();feedback('Markér og kopiér linket manuelt.')}
 }
 function renderAdmin(expandedId){
- $('enabled').checked=config.enabled;$('voiceEnabled').checked=config.voice;
+ $('enabled').checked=config.enabled;$('voiceEnabled').checked=config.voice;$('chimeEnabled').checked=config.chime;
  $('add').disabled=config.contacts.length>=MAX_CONTACTS;
  const list=$('contacts');list.replaceChildren();
  if(!config.contacts.length){const p=document.createElement('p');p.className='note';p.textContent='Ingen pårørende endnu.';list.append(p)}
@@ -233,7 +234,12 @@ $('voiceEnabled').onchange=()=>{
  if(!saveConfig({...config,voice:$('voiceEnabled').checked}))$('voiceEnabled').checked=config.voice;
  else feedback('Gemt.');
 };
+$('chimeEnabled').onchange=()=>{
+ if(!saveConfig({...config,chime:$('chimeEnabled').checked}))$('chimeEnabled').checked=config.chime;
+ else feedback('Gemt.');
+};
 function stopRing(){
+ ++ringEpoch;clearTimeout(voiceTimer);voiceTimer=null;
  clearInterval(ringTimer);ringTimer=null;
  if(ringSpeech){
   try{if(typeof fully!=='undefined'&&typeof fully.stopTextToSpeech==='function')fully.stopTextToSpeech();else window.speechSynthesis?.cancel()}catch(e){}
@@ -249,13 +255,28 @@ $('sound').onclick=async()=>{
  catch(e){error('Ringelyden kunne ikke aktiveres. Brug skærmens visuelle opkald.')}
 };
 function startRing(c){
- chime();ringTimer=setInterval(chime,2500);
+ stopRing();
+ const epoch=ringEpoch;
+ const live=()=>epoch===ringEpoch&&state==='incoming';
+ if(config.chime||!config.voice){chime();ringTimer=setInterval(()=>{if(live())chime()},2500)}
  if(!config.voice)return;
- try{
-  const text=c.name+' ringer til dig. Tryk på den grønne knap for at svare.';
-  if(typeof fully!=='undefined'&&typeof fully.textToSpeech==='function'){ringSpeech=true;fully.textToSpeech(text,'da_DK')}
-  else if(window.speechSynthesis&&typeof SpeechSynthesisUtterance==='function'){const u=new SpeechSynthesisUtterance(text);u.lang='da-DK';ringSpeech=true;u.onend=u.onerror=()=>ringSpeech=false;speechSynthesis.speak(u)}
- }catch(e){ringSpeech=false}
+ const text=c.name+' ringer. Tryk på den grønne knap.';
+ const later=(ms=5000)=>{if(live())voiceTimer=setTimeout(say,ms)};
+ function say(){
+  if(!live())return;
+  try{
+   if(typeof fully!=='undefined'&&typeof fully.textToSpeech==='function'){
+    if(ringSpeech&&typeof fully.stopTextToSpeech==='function')fully.stopTextToSpeech();
+    ringSpeech=true;fully.textToSpeech(text,'da_DK');later(5000);
+   }else if(window.speechSynthesis&&typeof SpeechSynthesisUtterance==='function'){
+    const u=new SpeechSynthesisUtterance(text);u.lang='da-DK';ringSpeech=true;
+    const started=Date.now();
+    u.onend=u.onerror=()=>{if(!live())return;ringSpeech=false;later(Math.max(250,5000-(Date.now()-started)))};
+    speechSynthesis.speak(u);
+   }
+  }catch(e){ringSpeech=false;later()}
+ }
+ say();
 }
 function releaseMedia(){if(localStream)for(const track of localStream.getTracks())track.stop();localStream=null;$('local').srcObject=null;$('remote').srcObject=null;$('play').hidden=true}
 // Confirm a live control connection before ringing, independent of media.

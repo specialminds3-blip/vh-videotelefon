@@ -89,7 +89,7 @@ body.relative-view #local{object-fit:contain;object-position:center;}
   <div id="contacts"></div>
   <p class="note">Testversion. Links er hemmelige adgangsnøgler, ikke verificeret identitet. Brug kun fiktive testkontakter. Ingen baggrundsopkald eller driftsgaranti endnu.</p>
 </section>
-<p class="version">VH Videoopkald · Test 0.7</p>
+<p class="version">VH Videoopkald · Test 0.8</p>
 </main>
 <script>
 window.addEventListener('DOMContentLoaded',()=>{
@@ -239,7 +239,7 @@ $('chimeEnabled').onchange=()=>{
  else feedback('Gemt.');
 };
 function stopRing(){
- ++ringEpoch;clearTimeout(voiceTimer);voiceTimer=null;
+ ++ringEpoch;clearInterval(voiceTimer);voiceTimer=null;
  clearInterval(ringTimer);ringTimer=null;
  if(ringSpeech){
   try{if(typeof fully!=='undefined'&&typeof fully.stopTextToSpeech==='function')fully.stopTextToSpeech();else window.speechSynthesis?.cancel()}catch(e){}
@@ -260,24 +260,25 @@ function startRing(c){
  const live=()=>epoch===ringEpoch&&state==='incoming';
  if(config.chime||!config.voice){chime();ringTimer=setInterval(()=>{if(live())chime()},2500)}
  if(!config.voice)return;
- const text=c.name+' ringer. Tryk på den grønne knap.';
- const later=(ms=5000)=>{if(live())voiceTimer=setTimeout(say,ms)};
+ const text=c.name+' ringer til dig. Tryk på den grønne knap.';
+ let utterance=null;
  function say(){
   if(!live())return;
   try{
    if(typeof fully!=='undefined'&&typeof fully.textToSpeech==='function'){
     if(ringSpeech&&typeof fully.stopTextToSpeech==='function')fully.stopTextToSpeech();
-    ringSpeech=true;fully.textToSpeech(text,'da_DK');later(5000);
+    ringSpeech=true;fully.textToSpeech(text,'da_DK');
    }else if(window.speechSynthesis&&typeof SpeechSynthesisUtterance==='function'){
-    const u=new SpeechSynthesisUtterance(text);u.lang='da-DK';ringSpeech=true;
-    const started=Date.now();
-    u.onend=u.onerror=()=>{if(!live())return;ringSpeech=false;later(Math.max(250,5000-(Date.now()-started)))};
-    speechSynthesis.speak(u);
+    speechSynthesis.cancel();
+    utterance=new SpeechSynthesisUtterance(text);utterance.lang='da-DK';ringSpeech=true;
+    speechSynthesis.speak(utterance);
    }
-  }catch(e){ringSpeech=false;later()}
+  }catch(e){}
  }
  say();
+ voiceTimer=setInterval(say,5000);
 }
+
 function releaseMedia(){if(localStream)for(const track of localStream.getTracks())track.stop();localStream=null;$('local').srcObject=null;$('remote').srcObject=null;$('play').hidden=true}
 // Confirm a live control connection before ringing, independent of media.
 // Keep the original protocol tag for the already updated personal links.
